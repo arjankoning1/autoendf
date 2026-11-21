@@ -2,7 +2,7 @@
 #
 #
 echo
-echo "       autofudge-2.1 (Version September 7 2026) (C) Copyright 2026 Arjan Koning, All Rights Reserved"
+echo "       autofudge-2.1 (Version November 21 2026) (C) Copyright 2026 Arjan Koning, All Rights Reserved"
 echo
 echo $0 $@
 echo
@@ -18,7 +18,7 @@ if [ $# -eq 0 ] ; then
   echo "DESCRIPTION"
   echo "       With autofudge, various modules of the FUDGE codes can be invoked."
   echo "       Specific input options can be set."
-# 
+#
 ################################################################################
 # Test input and output of all options
 ################################################################################
@@ -48,6 +48,15 @@ if [ $# -eq 0 ] ; then
   echo "       -[no]clean "
   echo "                  Clean up working directories [default: -noclean]"
   echo
+  echo "       -bad / -nobad"
+  echo "                  Strict processing / add --skipBadData [default: -nobad]"
+  echo
+  echo "       -cov / -nocov"
+  echo "                  Process covariances / add --skipCovariances [default: -cov]"
+  echo
+  echo "       -cont"
+  echo "                  Add --continuumSpectraFix [default: off]"
+  echo
   echo "AUTHOR"
   echo "       autofudge was written by Arjan Koning."
   exit
@@ -63,6 +72,9 @@ bin="${fudgepath%/}/.venv/bin/"
 endffile=xxx
 diag=1
 clean=0
+skipbad=1
+skipcov=0
+cont=1
 #
 ################################################################################
 # Read command line arguments
@@ -76,14 +88,19 @@ while [ $# -ge 1 ] ; do
     -nodiag)  diag=0;shift;;
     -clean)  clean=1;shift;;
     -noclean)  clean=0;shift;;
+    -bad)  skipbad=0;shift;;
+    -nobad)  skipbad=1;shift;;
+    -cov)  skipcov=0;shift;;
+    -nocov)  skipcov=1;shift;;
+    -cont)  cont=1;shift;;
     *)  echo "Option [$1] invalid";exit;;
   esac
 done
-#   
+#
 ################################################################################
 # Check for completeness and consistency of input
 ################################################################################
-#   
+#
 if [ $endffile == xxx ] ; then
   echo " -file MUST be specified "
   exit
@@ -97,7 +114,7 @@ endf2gnds=$bin'endf2gnds.py'
 gnds2endf=$bin'gnds2endf.py'
 runChecker=$bin'checkGNDS.py'
 gndsfile=$endffile'.gnds.xml'
-#   
+#
 ################################################################################
 # Run FUDGE
 ################################################################################
@@ -105,7 +122,11 @@ gndsfile=$endffile'.gnds.xml'
 echo " * Start FUDGE codes "
 #
 echo " * Translate ENDF file to GNDS file "
-$endf2gnds --skipBadData --skipCovariances --continuumSpectraFix $endffile
+fudgeopts=()
+if [ "$skipbad" -eq 1 ] ; then fudgeopts+=(--skipBadData); fi
+if [ "$skipcov" -eq 1 ] ; then fudgeopts+=(--skipCovariances); fi
+if [ "$cont" -eq 1 ] ; then fudgeopts+=(--continuumSpectraFix); fi
+"$endf2gnds" "${fudgeopts[@]}" "$endffile"
 echo " * Translate GNDS file back to ENDF file "
 $gnds2endf $gndsfile
 endf_outfile=$endffile'.gnds.endf'
@@ -125,7 +146,7 @@ if [ $diag -eq 1 ] ; then
   string[1]='should be'
   string[2]='Energy imbalance'
   string[3]='Unnormalized'
-  string[4]='disagree' 
+  string[4]='disagree'
   string[5]='Domain'
   string[6]='Error'
   string[7]='parse'
@@ -150,7 +171,7 @@ fi
 ### CLEAN UP
 #
 if [ $clean -eq 1 ] ; then
-  rm -f test.endf6.* 
+  rm -f test.endf6.*
 fi
 echo "autofudge is done"
 #Copyright (C)  2026 A.J. Koning
