@@ -183,6 +183,8 @@ def make_plot(outdir, particle, nuclide, energies, results, new_label, args):
     fig, (ax, ratio_ax) = plt.subplots(2, 1, figsize=(10, 8), sharex=True,
                                        gridspec_kw={'height_ratios': [3, 1]})
     ref, _ = results[new_label]
+    has_leakage = any(np.any(np.isfinite(values) & (values > 0))
+                      for values, _ in results.values())
     for label, (values, errs) in results.items():
         style = PLOT_STYLES.get(label, {'label': label})
         ax.step(energies, np.where(values > 0, values, np.nan), where='mid',
@@ -193,11 +195,18 @@ def make_plot(outdir, particle, nuclide, energies, results, new_label, args):
             ratio_ax.step(energies, ratio, where='mid', **style)
     source_label = (f'{args.energy * 1e6:g} eV' if args.energy < 1e-3
                     else f'{args.energy:g} MeV')
-    ax.set(yscale='log', ylabel='Leakage / source neutron / MeV',
+    ax.set(yscale='log' if has_leakage else 'linear',
+           ylabel='Leakage / source neutron / MeV',
            title=f'OpenMC {particle} leakage: {source_label} neutron source\n'
                  f'{nuclide} sphere, R={args.radius:g} cm, density={args.density:g} g/cm³')
+    if not has_leakage:
+        ax.set_ylim(0, 1)
+        ax.text(.5, .5, f'No {particle} leakage recorded',
+                ha='center', va='center', transform=ax.transAxes)
     if particle == 'neutron' and args.neutron_log:
         ax.set_xscale('log')
+        positive_energies = energies[np.isfinite(energies) & (energies > 0)]
+        ax.set_xlim(positive_energies.min(), positive_energies.max())
     ax.legend(fontsize=9)
     ax.grid(alpha=.3)
     ratio_ax.axhline(1., color='black', linestyle='--', linewidth=.8)
