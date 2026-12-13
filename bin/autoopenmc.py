@@ -179,7 +179,7 @@ def run_case(label, xs, output, nuclide, args, neutron_edges, photon_edges, phot
     return spectra
 
 
-def make_plot(outdir, particle, nuclide, energies, results, new_label):
+def make_plot(outdir, particle, nuclide, energies, results, new_label, args):
     fig, (ax, ratio_ax) = plt.subplots(2, 1, figsize=(10, 8), sharex=True,
                                        gridspec_kw={'height_ratios': [3, 1]})
     ref, _ = results[new_label]
@@ -191,8 +191,13 @@ def make_plot(outdir, particle, nuclide, energies, results, new_label):
             ratio = np.divide(values, ref, out=np.full_like(values, np.nan),
                               where=(ref > 0) & (values > 0))
             ratio_ax.step(energies, ratio, where='mid', **style)
+    source_label = (f'{args.energy * 1e6:g} eV' if args.energy < 1e-3
+                    else f'{args.energy:g} MeV')
     ax.set(yscale='log', ylabel='Leakage / source neutron / MeV',
-           title=f'OpenMC {particle} leakage: 14 MeV neutron source in {nuclide} sphere of 10 cm radius')
+           title=f'OpenMC {particle} leakage: {source_label} neutron source\n'
+                 f'{nuclide} sphere, R={args.radius:g} cm, density={args.density:g} g/cm³')
+    if particle == 'neutron' and args.neutron_log:
+        ax.set_xscale('log')
     ax.legend(fontsize=9)
     ax.grid(alpha=.3)
     ratio_ax.axhline(1., color='black', linestyle='--', linewidth=.8)
@@ -219,6 +224,8 @@ def main():
     parser.add_argument('-element', required=True)
     parser.add_argument('-mass', type=int, required=True)
     parser.add_argument('-outdir', default=None)
+    parser.add_argument('-cache-dir', default=None,
+                        help='Shared ENDF-to-HDF5 cache; defaults to OUTDIR/cache')
     parser.add_argument('-libraries', default=os.environ.get('LIBRARIES_DIR', str(Path.home() / 'libraries')),
                         help='LIBRARIES_DIR root; defaults to environment or ~/libraries')
     parser.add_argument('-worldlibs', default='all', help='all, none, or comma-separated names')
@@ -228,6 +235,10 @@ def main():
     parser.add_argument('-no-photons', action='store_true',
                         help='Run neutron leakage only, without coupled neutron-photon transport')
     parser.add_argument('-energy', type=float, default=14.)
+    parser.add_argument('-gammabin', type=float, default=None,
+                        help='Photon bin width in keV (default: existing 150 bins)')
+    parser.add_argument('-neutron-log', action='store_true',
+                        help='Use logarithmic neutron energy bins including thermal energies')
     parser.add_argument('-radius', type=float, default=10.)
     parser.add_argument('-density', type=float, default=7.874)
     parser.add_argument('-temperature', type=float, default=293.6)
@@ -236,6 +247,8 @@ def main():
     parser.add_argument('-threads', type=int, default=4)
     parser.add_argument('-seed', type=int, default=12345)
     args = parser.parse_args()
+    if args.gammabin is not None and (not np.isfinite(args.gammabin) or args.gammabin <= 0):
+        parser.error('-gammabin must be finite and positive')
     if args.mass < 1 or min(args.energy, args.radius, args.density, args.temperature) <= 0 or min(args.particles, args.batches, args.threads) < 1:
         parser.error('Mass, energy, radius, density, temperature, particles, batches and threads must be positive')
     element = args.element.capitalize()
@@ -243,6 +256,9 @@ def main():
     src = Path(args.file).expanduser().resolve(strict=True)
     outdir = (Path(args.outdir).expanduser() if args.outdir else Path.cwd() / ('openmc_' + nuclide)).resolve()
     outdir.mkdir(parents=True, exist_ok=True)
+    cache = (Path(args.cache_dir).expanduser() if args.cache_dir else outdir / 'cache').resolve()
+    cache.mkdir(parents=True, exist_ok=True)
+    print(f'Processing cache: {cache}', flush=True)
     root = Path(args.libraries).expanduser().resolve()
     njoy = shutil.which(args.njoybin)
     if njoy is None:
@@ -265,8 +281,18 @@ def main():
         photon_hdf5 = find_photon_hdf5(args.photon_xs, element)
         print(f'Using common {element} photoatomic data: {photon_hdf5}', flush=True)
 
-    neutron_edges = np.linspace(0, max(15., args.energy + 1.) * 1e6, 151)
-    photon_edges = np.linspace(0, max(15., args.energy + 1.) * 1e6, 151)
+    emax_ev = max(15., args.energy + 1.) * 1e6
+    neutron_edges = np.linspace(0., emax_ev, 151)
+    if args.neutron_log:
+        neutron_edges = np.r_[0., np.geomspace(1.e-5, emax_ev, 301)]
+    if args.gammabin is None:
+        photon_edges = np.linspace(0., emax_ev, 151)
+    else:
+        width_ev = args.gammabin * 1000.
+        nphoton = int(np.ceil(emax_ev / width_ev))
+        if nphoton > 1000000:
+            parser.error('-gammabin requests more than one million bins')
+        photon_edges = np.arange(nphoton + 1, dtype=float) * width_ev
     centers = {
         'neutron': (neutron_edges[:-1] + neutron_edges[1:]) / 2e6,
         'photon': (photon_edges[:-1] + photon_edges[1:]) / 2e6,
@@ -275,12 +301,17 @@ def main():
     manifest = {'nuclide': nuclide, 'source_energy_MeV': args.energy,
                 'density_g_cm3': args.density, 'radius_cm': args.radius,
                 'temperature_K': args.temperature, 'libraries_dir': str(root),
+                'processing_cache': str(cache),
+                'particles_per_batch': args.particles, 'batches': args.batches,
+                'seed': args.seed, 'threads': args.threads,
+                'photon_bin_width_keV': float(np.diff(photon_edges)[0] / 1000.),
+                'neutron_log_grid': args.neutron_log,
                 'photoatomic_hdf5': str(photon_hdf5) if photon_hdf5 else None,
                 'observable': 'outward surface current per source neutron per MeV',
                 'runs': {}, 'skipped_missing': missing, 'failed': {}}
     for label, path in paths:
         try:
-            xs, digest = process_endf(label, path, outdir / 'cache', nuclide,
+            xs, digest = process_endf(label, path, cache, nuclide,
                                       njoy, args.temperature)
             run_dir = outdir / 'runs' / label
             spectra = run_case(label, xs, run_dir, nuclide, args,
@@ -301,7 +332,7 @@ def main():
     for particle in ('neutron', 'photon'):
         if results[particle]:
             plot_path = make_plot(outdir, particle, nuclide, centers[particle],
-                                  results[particle], 'new_tendl')
+                                  results[particle], 'new_tendl', args)
             print(f'Plot: {plot_path}', flush=True)
     (outdir / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print(f'Finished: {len(results["neutron"])} successful evaluations, '
