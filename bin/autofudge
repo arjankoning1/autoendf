@@ -126,16 +126,24 @@ fudgeopts=()
 if [ "$skipbad" -eq 1 ] ; then fudgeopts+=(--skipBadData); fi
 if [ "$skipcov" -eq 1 ] ; then fudgeopts+=(--skipCovariances); fi
 if [ "$cont" -eq 1 ] ; then fudgeopts+=(--continuumSpectraFix); fi
-"$endf2gnds" "${fudgeopts[@]}" "$endffile"
+for executable in "$endf2gnds" "$gnds2endf" "$runChecker"; do
+  if [[ ! -x "$executable" ]]; then
+    echo "ERROR: Missing FUDGE executable: $executable" >&2
+    exit 1
+  fi
+done
+"$endf2gnds" ${fudgeopts[@]+"${fudgeopts[@]}"} "$endffile" || exit 1
 echo " * Translate GNDS file back to ENDF file "
-$gnds2endf $gndsfile
+"$gnds2endf" "$gndsfile" || exit 1
 endf_outfile=$endffile'.gnds.endf'
 echo " * Write Difference between both ENDF files"
-colrm < $endffile > xx 76
-diff xx $endf_outfile > fudge.dif
-rm xx $endf_outfile
+colrm < "$endffile" > xx 76 || exit 1
+diff_status=0
+diff xx "$endf_outfile" > fudge.dif || diff_status=$?
+if [[ "$diff_status" -gt 1 ]]; then exit "$diff_status"; fi
+rm xx "$endf_outfile" || exit 1
 echo " * Check "
-$runChecker $gndsfile > fudge.out
+"$runChecker" "$gndsfile" > fudge.out || exit 1
 #
 ################################################################################
 # Diagnosis of output of FUDGE
