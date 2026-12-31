@@ -334,10 +334,12 @@ def main():
                             for particle in spectra}}
         except Exception as exc:
             manifest['failed'][label] = str(exc)
-            print(f'[ERROR] {label}: {exc}', file=sys.stderr, flush=True)
             if label == 'new_tendl':
+                print(f'[ERROR] {label}: {exc}', file=sys.stderr, flush=True)
                 (outdir / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
                 raise
+            print(f'[WARN] Reference library {label} skipped: {exc}',
+                  file=sys.stderr, flush=True)
     for particle in ('neutron', 'photon'):
         if results[particle]:
             plot_path = make_plot(outdir, particle, nuclide, centers[particle],
@@ -346,7 +348,7 @@ def main():
     (outdir / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     print(f'Finished: {len(results["neutron"])} successful evaluations, '
           f'{len(missing)} missing, {len(manifest["failed"])} failed.', flush=True)
-    return 0 if not manifest['failed'] else 2
+    return 0
 
 
 if __name__ == '__main__':
