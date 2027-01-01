@@ -1,160 +1,62 @@
 #!/usr/bin/env bash
-#
-# Prepare AUTOTALYS integral experimental benchmark validation.
-# Stage 1: verify repository availability and record the evaluation and
-# repository revisions. No transport calculations or C/E are performed yet.
-
+# AUTOTALYS OpenMC wrapper
+# Executes autointegral.py inside a dedicated conda environment without
+# modifying the calling shell, pyenv, or existing virtual environments.
 set -euo pipefail
 
-usage()
-{
-  cat <<'USAGE'
-Usage:
-  autointegral -file ENDF -element SYMBOL -mass A -benchmarks DIRECTORY -outdir DIRECTORY
-  autointegral -check -benchmarks DIRECTORY
+# Follow symbolic links (e.g. ~/autotalys/bin/autointegral ->
+# ~/autotalys/autoendf/bin/autointegral).
+source_file="${BASH_SOURCE[0]}"
+while [[ -L "$source_file" ]]; do
+  link_dir="$(cd -P "$(dirname "$source_file")" && pwd)"
+  link_target="$(readlink "$source_file")"
+  if [[ "$link_target" = /* ]]; then
+    source_file="$link_target"
+  else
+    source_file="$link_dir/$link_target"
+  fi
+done
+script_dir="$(cd -P "$(dirname "$source_file")" && pwd)"
+python_script="$script_dir/autointegral.py"
 
--benchmarks defaults to BENCHMARKS_DIR, or $AUTOTALYS_HOME/benchmarks.
--outdir defaults to ./integral.
-
-Stage 1 only: repository and evaluation provenance. No OpenMC calculations
-or comparisons with experimental measurements are performed.
-USAGE
-}
-
-die()
-{
-  echo "AUTOINTEGRAL error: $*" >&2
+if [[ ! -f "$python_script" ]]; then
+  echo "autointegral: missing Python script: $python_script" >&2
   exit 1
-}
-
-benchmarks_dir="${BENCHMARKS_DIR:-${AUTOTALYS_HOME:-$HOME/autotalys}/benchmarks}"
-outdir=integral
-file=""
-element=""
-mass=""
-check=0
-
-while (( $# > 0 )); do
-  case "$1" in
-    -check)
-      check=1
-      shift
-      ;;
-    -file|-element|-mass|-benchmarks|-outdir)
-      (( $# >= 2 )) || die "missing value for $1"
-      case "$1" in
-        -file) file="$2" ;;
-        -element) element="$2" ;;
-        -mass) mass="$2" ;;
-        -benchmarks) benchmarks_dir="$2" ;;
-        -outdir) outdir="$2" ;;
-      esac
-      shift 2
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    *)
-      usage >&2
-      die "unknown option: $1"
-      ;;
-  esac
-done
-
-command -v git >/dev/null 2>&1 || die "Git is required"
-
-repositories=(
-  open-benchmarks
-  openmc_fusion_benchmarks
-  openmc_validation
-  mit_benchmarks
-)
-
-urls=(
-  https://github.com/IAEA-NDS/open-benchmarks.git
-  https://github.com/eepeterson/openmc_fusion_benchmarks.git
-  https://github.com/openmc-dev/validation.git
-  https://github.com/mit-crpg/benchmarks.git
-)
-
-if [[ ! -d "$benchmarks_dir" ]]; then
-  die "benchmark directory not found: $benchmarks_dir"
-fi
-benchmarks_dir="$(cd "$benchmarks_dir" && pwd -P)"
-
-revisions=()
-states=()
-for repo in "${repositories[@]}"; do
-  dir="$benchmarks_dir/$repo"
-  if [[ ! -d "$dir/.git" && ! -f "$dir/.git" ]]; then
-    die "benchmark repository missing or not a Git checkout: $dir"
-  fi
-  revision="$(git -C "$dir" rev-parse --verify HEAD)" ||
-    die "cannot determine benchmark revision: $dir"
-  changes="$(git -C "$dir" status --porcelain)" ||
-    die "cannot determine benchmark checkout status: $dir"
-  state=clean
-  if [[ -n "$changes" ]]; then
-    state=modified
-    echo "AUTOINTEGRAL warning: local changes in $repo" >&2
-  fi
-  revisions+=("$revision")
-  states+=("$state")
-done
-
-echo "AUTOINTEGRAL: four benchmark repositories available in $benchmarks_dir"
-
-if (( check )); then
-  exit 0
 fi
 
-[[ -n "$file" && -s "$file" && -f "$file" ]] ||
-  die "ENDF evaluation file missing or empty: $file"
-[[ "$element" =~ ^[A-Z][a-z]?$ ]] || die "invalid element: $element"
-[[ "$mass" =~ ^[0-9]+$ && "$mass" =~ [1-9] ]] || die "invalid mass: $mass"
+# Standard AUTOTALYS layout: <root>/autoendf/bin/autointegral
+# and installer-generated <root>/config/openmc.conf.
+install_root="$(cd "$script_dir/../.." && pwd)"
+config_file="${AUTOINTEGRAL_CONFIG:-$install_root/config/openmc.conf}"
 
-# Record the exact evaluation, even if AUTOTALYS later cleans the working area.
-if command -v sha256sum >/dev/null 2>&1; then
-  checksum="$(sha256sum < "$file")"
-elif command -v shasum >/dev/null 2>&1; then
-  checksum="$(shasum -a 256 < "$file")"
-else
-  die "sha256sum or shasum is required"
+# Permit settings exported by the caller to override the configuration.
+user_conda="${OPENMC_CONDA:-}"
+user_env="${OPENMC_ENV:-}"
+if [[ -f "$config_file" ]]; then
+  # Trusted local file written by install_autotalys.bash; shell assignments.
+  # shellcheck disable=SC1090
+  source "$config_file"
 fi
-checksum="${checksum%% *}"
+OPENMC_CONDA="${user_conda:-${OPENMC_CONDA:-}}"
+OPENMC_ENV="${user_env:-${OPENMC_ENV:-openmc}}"
 
-mkdir -p "$outdir"
-
-{
-  printf 'repository\tupstream_url\tcommit\tcheckout_state\tlocal_path\n'
-  for (( i=0; i<${#repositories[@]}; i++ )); do
-    printf '%s\t%s\t%s\t%s\t%s\n' \
-      "${repositories[i]}" "${urls[i]}" "${revisions[i]}" "${states[i]}" \
-      "$benchmarks_dir/${repositories[i]}"
+if [[ -z "$OPENMC_CONDA" ]]; then
+  for candidate in "$HOME/miniforge3/bin/conda" "$HOME/miniconda3/bin/conda" "$HOME/anaconda3/bin/conda"; do
+    if [[ -x "$candidate" ]]; then
+      OPENMC_CONDA="$candidate"
+      break
+    fi
   done
-} > "$outdir/benchmark_sources.tsv"
+fi
+if [[ -z "$OPENMC_CONDA" ]]; then
+  OPENMC_CONDA="$(command -v conda || true)"
+fi
+if [[ -z "$OPENMC_CONDA" || ! -x "$OPENMC_CONDA" ]]; then
+  echo "autointegral: cannot locate conda; set OPENMC_CONDA or install Miniforge." >&2
+  echo "Looked for configuration at: $config_file" >&2
+  exit 1
+fi
 
-{
-  printf 'Particle: neutron\n'
-  printf 'Element: %s\n' "$element"
-  printf 'Mass: %s\n' "$mass"
-  printf 'ENDF file: %s\n' "$(basename "$file")"
-  printf 'SHA256: %s\n' "$checksum"
-  printf 'Prepared UTC: %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-} > "$outdir/evaluation.txt"
+exec "$OPENMC_CONDA" run --no-capture-output -n "$OPENMC_ENV" \
+  python "$python_script" "$@"
 
-cat > "$outdir/status.txt" <<'STATUS'
-STATUS: PREPARED_ONLY
-OpenMC transport runs: NOT RUN
-Experimental C/E comparisons: NOT RUN
-
-The benchmark repositories and exact evaluation have been recorded.
-Repository-specific adapters, benchmark selection and experimental results
-processing must be implemented before validation can be performed.
-Public repository visibility does not establish redistribution permission
-for every underlying experimental benchmark.
-STATUS
-
-echo "AUTOINTEGRAL: preparation complete: $outdir"
-echo "AUTOINTEGRAL: PREPARED_ONLY (no transport or experimental C/E performed)"
