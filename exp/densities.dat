@@ -1,0 +1,150 @@
+# AUTOTALYS - default elemental mass densities
+# Z = 1 to 118; density in g/cm3.
+# Nominal ambient elemental densities, intended ONLY for computational
+# test materials; never substitute these for experimental benchmark densities.
+#
+# Main source, Z <= 92: NIST X-Ray Mass Attenuation Coefficients, Table 1
+# https://physics.nist.gov/PhysRefData/XrayMassCoef/tab1.html
+# Exceptions and conventions:
+#   Al: rounded to 2.700 g/cm3.
+#   C: crystalline graphite, 2.267 g/cm3 (PubChem density table).
+#   P: nominal NIST solid value; polymorphs have different densities.
+#   Br: liquid, 3.1028 g/cm3 (Royal Society of Chemistry).
+#   Hg: liquid (NIST).
+#   Gases H, He, N, O, F, Ne, Cl, Ar, Kr, Xe, Rn:
+#     ideal-gas values at 293.15 K and 101325 Pa, using natural elemental
+#     molar masses (Rn-222 for Rn); H, N, O, F, Cl are diatomic.
+#     https://ciaaw.org/abridged-atomic-weights.htm
+#   Np, Pu, Am, Cm: PubChem periodic-table density data.
+#   Bk, Cf: Royal Society of Chemistry elemental data.
+# https://pubchem.ncbi.nlm.nih.gov/periodic-table/density
+# https://periodic-table.rsc.org/element/35/bromine
+# https://periodic-table.rsc.org/element/97/berkelium
+# https://periodic-table.rsc.org/element/98/californium
+#
+# nan = no defensible default bulk density adopted: At, Fr, Es through Og.
+# NIST's arbitrary At and Fr values were not adopted.
+# Some literature values, especially for rare radioactive elements, are
+# nominal; metals may have different densities in other allotropes/phases.
+# Require a positive finite density or an explicit OPENMC_DENSITY override
+# if a computational test is requested for an element marked nan.
+#
+# Z   Element    Density(g/cm3)
+  1   H    8.380753e-05
+  2   He   1.663930e-04
+  3   Li          0.534
+  4   Be          1.848
+  5   B           2.370
+  6   C           2.267
+  7   N    1.164576e-03
+  8   O    1.330195e-03
+  9   F    1.579573e-03
+ 10   Ne   8.388943e-04
+ 11   Na          0.971
+ 12   Mg          1.740
+ 13   Al          2.700
+ 14   Si          2.330
+ 15   P           2.200
+ 16   S           2.000
+ 17   Cl   2.947398e-03
+ 18   Ar   1.660686e-03
+ 19   K           0.862
+ 20   Ca          1.550
+ 21   Sc          2.989
+ 22   Ti          4.540
+ 23   V           6.110
+ 24   Cr          7.180
+ 25   Mn          7.440
+ 26   Fe          7.874
+ 27   Co          8.900
+ 28   Ni          8.902
+ 29   Cu          8.960
+ 30   Zn          7.133
+ 31   Ga          5.904
+ 32   Ge          5.323
+ 33   As          5.730
+ 34   Se          4.500
+ 35   Br         3.1028
+ 36   Kr   3.483583e-03
+ 37   Rb          1.532
+ 38   Sr          2.540
+ 39   Y           4.469
+ 40   Zr          6.506
+ 41   Nb          8.570
+ 42   Mo         10.220
+ 43   Tc         11.500
+ 44   Ru         12.410
+ 45   Rh         12.410
+ 46   Pd         12.020
+ 47   Ag         10.500
+ 48   Cd          8.650
+ 49   In          7.310
+ 50   Sn          7.310
+ 51   Sb          6.691
+ 52   Te          6.240
+ 53   I           4.930
+ 54   Xe   5.458007e-03
+ 55   Cs          1.873
+ 56   Ba          3.500
+ 57   La          6.154
+ 58   Ce          6.657
+ 59   Pr          6.710
+ 60   Nd          6.900
+ 61   Pm          7.220
+ 62   Sm          7.460
+ 63   Eu          5.243
+ 64   Gd          7.900
+ 65   Tb          8.229
+ 66   Dy          8.550
+ 67   Ho          8.795
+ 68   Er          9.066
+ 69   Tm          9.321
+ 70   Yb          6.730
+ 71   Lu          9.840
+ 72   Hf         13.310
+ 73   Ta         16.650
+ 74   W          19.300
+ 75   Re         21.020
+ 76   Os         22.570
+ 77   Ir         22.420
+ 78   Pt         21.450
+ 79   Au         19.320
+ 80   Hg         13.550
+ 81   Tl         11.720
+ 82   Pb         11.350
+ 83   Bi          9.747
+ 84   Po          9.320
+ 85   At            nan
+ 86   Rn   9.228806e-03
+ 87   Fr            nan
+ 88   Ra          5.000
+ 89   Ac         10.070
+ 90   Th         11.720
+ 91   Pa         15.370
+ 92   U          18.950
+ 93   Np          20.25
+ 94   Pu          19.84
+ 95   Am          13.69
+ 96   Cm          13.51
+ 97   Bk          14.78
+ 98   Cf           15.1
+ 99   Es            nan
+100   Fm            nan
+101   Md            nan
+102   No            nan
+103   Lr            nan
+104   Rf            nan
+105   Db            nan
+106   Sg            nan
+107   Bh            nan
+108   Hs            nan
+109   Mt            nan
+110   Ds            nan
+111   Rg            nan
+112   Cn            nan
+113   Nh            nan
+114   Fl            nan
+115   Mc            nan
+116   Lv            nan
+117   Ts            nan
+118   Og            nan
