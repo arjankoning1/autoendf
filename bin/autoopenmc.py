@@ -47,10 +47,11 @@ def find_libraries(root, element, mass, selection):
         yield label, path
 
 
-def process_endf(label, src, cache, nuclide, njoy, temperature):
+def process_endf(label, src, cache, nuclide, njoy, temperature, heatr=True):
     digest = checksum(src)
     # Settings are part of the key; preserve each processing provenance manifest.
-    key = hashlib.sha256(f'{digest}:{temperature}:openmc-{openmc.__version__}:njoy-{njoy}'.encode()).hexdigest()[:16]
+    settings_key = '' if heatr else ':heatr-disabled'
+    key = hashlib.sha256(f'{digest}:{temperature}:openmc-{openmc.__version__}:njoy-{njoy}{settings_key}'.encode()).hexdigest()[:16]
     directory = cache / label / key
     directory.mkdir(parents=True, exist_ok=True)
     h5 = directory / f'{nuclide}.h5'
@@ -59,7 +60,7 @@ def process_endf(label, src, cache, nuclide, njoy, temperature):
     if not (h5.is_file() and xs.is_file() and manifest.is_file()):
         print(f'[{label}] NJOY processing: {src}', flush=True)
         evaluated = openmc.data.IncidentNeutron.from_njoy(
-            str(src), temperatures=[temperature], njoy_exec=njoy)
+            str(src), temperatures=[temperature], njoy_exec=njoy, heatr=heatr)
         if evaluated.name != nuclide:
             raise ValueError(f'ENDF target {evaluated.name} is not requested {nuclide}')
         evaluated.export_to_hdf5(str(h5))
@@ -69,7 +70,8 @@ def process_endf(label, src, cache, nuclide, njoy, temperature):
         manifest.write_text(json.dumps({
             'label': label, 'source_endf': str(src), 'sha256': digest,
             'njoy_executable': njoy, 'temperature_K': temperature,
-            'openmc_version': openmc.__version__, 'hdf5': str(h5),
+            'openmc_version': openmc.__version__, 'heatr': heatr,
+            'hdf5': str(h5),
         }, indent=2) + '\n')
     else:
         print(f'[{label}] Reusing processed HDF5: {h5}', flush=True)
