@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
-"""Catalogue IAEA-NDS open benchmarks and record an AUTOTALYS evaluation.
-
-Only the Python standard library is needed. This preparation stage neither
-executes a transport model nor claims agreement with experimental data.
-"""
+"""Run the IAEA OKTAVIAN-Al benchmark with native OpenMC."""
 
 import argparse
+import copy
 import csv
 import hashlib
 import json
@@ -147,20 +144,42 @@ def main():
     parser.add_argument("-benchmarks", type=Path,
                         default=os.environ.get("BENCHMARKS_DIR", home / "benchmarks"))
     parser.add_argument("-outdir", type=Path, default="integral")
+    parser.add_argument("-libraries", type=Path, default=os.environ.get("LIBRARIES_DIR", Path.home() / "libraries"))
+    parser.add_argument("-cache-dir", type=Path)
+    parser.add_argument("-photon-xs", type=Path,
+                        default=os.environ.get("OPENMC_CROSS_SECTIONS") or
+                        Path.home() / "libraries.all/photoatomic/endfb8.1/cross_sections.xml")
+    parser.add_argument("-baseline-library", default="endfb8.1")
+    parser.add_argument("-njoybin", default="njoy")
+    parser.add_argument("-temperature", type=float, default=293.6)
+    parser.add_argument("-particles", type=int)
+    parser.add_argument("-batches", type=int)
+    parser.add_argument("-threads", type=int, default=4)
+    parser.add_argument("-seed", type=int, default=12345)
+    parser.add_argument("-stage", choices=("auto", "test", "full"), default="auto")
     args = parser.parse_args()
     prepare = not (args.check or args.list)
     if prepare:
-        if (args.file is None or not args.file.expanduser().is_file() or
-                args.file.expanduser().stat().st_size == 0):
-            parser.error("Supply a nonempty -file ENDF evaluation")
-        if not args.element or not re.fullmatch(r"[A-Z][a-z]?", args.element):
-            parser.error("Supply -element SYMBOL")
-        if args.mass is None or args.mass < 1:
-            parser.error("Supply a positive -mass A")
-        args.file = args.file.expanduser().resolve()
+        if args.stage in ("auto", "full") and args.file is None:
+            parser.error("Supply -file for the NEW Al-27 evaluation")
+        if args.file is not None and (not args.file.expanduser().is_file() or
+                                      args.file.expanduser().stat().st_size == 0):
+            parser.error("-file must name a nonempty ENDF evaluation")
+        if args.file is not None:
+            args.file = args.file.expanduser().resolve()
+        if args.element is not None and args.element != "Al":
+            parser.error("This adapter supports -element Al only")
+        if args.mass is not None and args.mass != 27:
+            parser.error("This adapter supports -mass 27 only")
+        args.particles = args.particles or (1000 if args.stage == "test" else 20000)
+        args.batches = args.batches or (2 if args.stage == "test" else 10)
+        if min(args.particles, args.batches, args.threads) < 1 or args.temperature <= 0:
+            parser.error("Particles, batches, threads and temperature must be positive")
+        if args.stage in ("auto", "full") and args.particles * args.batches < 20000:
+            parser.error("Full stage requires at least 20,000 histories")
         args.outdir = args.outdir.expanduser().resolve()
         args.outdir.mkdir(parents=True, exist_ok=True)
-        write_status(args.outdir, "PREPARING", "Reading IAEA benchmark catalogue")
+        write_status(args.outdir, "RUNNING", "Preparing IAEA OKTAVIAN-Al OpenMC benchmark")
 
     try:
         repo, revision, state, inputs, experiments = repository(args.benchmarks)
@@ -183,22 +202,41 @@ def main():
             writer.writerow((REPO, URL, revision, state, str(repo)))
         with (args.outdir / "benchmark_catalogue.tsv").open("w", newline="", encoding="utf-8") as stream:
             write_catalogue(stream, rows)
-        (args.outdir / "evaluation.txt").write_text(
-            f"Particle: neutron\nElement: {args.element}\nMass: {args.mass}\n"
-            f"ENDF file: {args.file}\nSHA256: {checksum(args.file)}\n"
-            f"Prepared UTC: {datetime.now(timezone.utc).isoformat()}\n",
-            encoding="utf-8")
-        write_status(args.outdir, "PREPARED_ONLY",
-                     f"OpenMC input directories: {len(rows)}\n"
-                     f"Candidates with experimental files: {candidates}\n"
-                     "Nuclide-specific benchmark selection: NOT IMPLEMENTED\n"
-                     "OpenMC transport runs: NOT RUN\n"
-                     "Experimental C/E comparisons: NOT RUN\n"
-                     "Candidates are based on directory matching only; benchmark "
-                     "adapters and observable matching must be implemented.")
-        print(f"AUTOINTEGRAL: catalogue prepared in {args.outdir} (no transport run)")
+        if args.file:
+            (args.outdir / "evaluation.txt").write_text(
+                f"Particle: neutron\nElement: Al\nMass: 27\n"
+                f"ENDF file: {args.file}\nSHA256: {checksum(args.file)}\n"
+                f"Prepared UTC: {datetime.now(timezone.utc).isoformat()}\n",
+                encoding="utf-8")
+        if args.photon_xs is None:
+            raise ValueError("Supply -photon-xs with Al, Si, Fe, Cu, Cr and Ni photoatomic data")
+        args.photon_xs = args.photon_xs.expanduser().resolve(strict=True)
+        args.libraries = args.libraries.expanduser().resolve()
+        if args.cache_dir:
+            args.cache_dir = args.cache_dir.expanduser().resolve()
+        from oktavian import execute
+        if args.stage == "auto":
+            test_args = copy.copy(args)
+            test_args.stage = "test"
+            test_args.particles = 1000
+            test_args.batches = 2
+            test_dir = args.outdir / "Oktavian_Al" / "low_statistics"
+            execute(test_args, repo, test_dir)
+            with (test_dir / "neutron_comparison.csv").open(newline="") as stream:
+                peak = next(row for row in csv.DictReader(stream)
+                            if row["evaluation"] == "NEW" and
+                            abs(float(row["upper_MeV"]) - 15.002) < 1e-6)
+            peak_ce = float(peak["C_over_E"])
+            if not 0.2 < peak_ce < 5.0:
+                raise ValueError(f"Low-statistics neutron source peak C/E out of range: {peak_ce}")
+            args.stage = "full"
+        result = execute(args, repo, args.outdir / "Oktavian_Al")
+        write_status(args.outdir, "COMPLETED" if args.stage == "full" else "TEST_COMPLETED",
+                     f"Stage: {args.stage}\nSuccessful OpenMC calculations: {len(result['runs'])}\n"
+                     f"Results: {args.outdir / 'Oktavian_Al'}")
+        print(f"AUTOINTEGRAL: OKTAVIAN-Al {args.stage} completed in {args.outdir / 'Oktavian_Al'}")
         return 0
-    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+    except Exception as exc:
         if prepare:
             write_status(args.outdir, "FAILED", str(exc))
         print(f"AUTOINTEGRAL error: {exc}", file=sys.stderr)
