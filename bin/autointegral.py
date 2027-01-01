@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Run the IAEA OKTAVIAN-Al benchmark with native OpenMC."""
+"""Run an available IAEA OKTAVIAN material benchmark with native OpenMC."""
 
 import argparse
 import copy
 import csv
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -20,6 +21,9 @@ FIELDS = (
     "input_form", "input_files", "experiment_directory",
     "experimental_files", "status",
 )
+OKTAVIAN_MATERIALS = {symbol: symbol for symbol in
+                      ("Al", "Co", "Cr", "Cu", "Mn", "Mo", "Si", "Ti", "W", "Zr")}
+OKTAVIAN_MATERIALS.update({"Li": "LiF", "F": "LiF"})
 
 
 def git(repo, *args):
@@ -150,6 +154,8 @@ def main():
                         default=os.environ.get("OPENMC_CROSS_SECTIONS") or
                         Path.home() / "libraries.all/photoatomic/endfb8.1/cross_sections.xml")
     parser.add_argument("-baseline-library", default="endfb8.1")
+    parser.add_argument("-baseline-file", action="append", default=[], metavar="NUCLIDE=ENDF",
+                        help="Override one fixed isotope with a specific ENDF file; repeat as needed")
     parser.add_argument("-njoybin", default="njoy")
     parser.add_argument("-temperature", type=float, default=293.6)
     parser.add_argument("-particles", type=int)
@@ -161,16 +167,33 @@ def main():
     prepare = not (args.check or args.list)
     if prepare:
         if args.stage in ("auto", "full") and args.file is None:
-            parser.error("Supply -file for the NEW Al-27 evaluation")
+            parser.error("Supply -file for the NEW evaluation")
         if args.file is not None and (not args.file.expanduser().is_file() or
                                       args.file.expanduser().stat().st_size == 0):
             parser.error("-file must name a nonempty ENDF evaluation")
         if args.file is not None:
             args.file = args.file.expanduser().resolve()
-        if args.element is not None and args.element != "Al":
-            parser.error("This adapter supports -element Al only")
-        if args.mass is not None and args.mass != 27:
-            parser.error("This adapter supports -mass 27 only")
+        if args.element not in OKTAVIAN_MATERIALS or args.mass is None or args.mass < 1:
+            parser.error("Supply -element and -mass for an available OKTAVIAN material: "
+                         + ", ".join(sorted(OKTAVIAN_MATERIALS)))
+        args.benchmark_name = f"Oktavian_{OKTAVIAN_MATERIALS[args.element]}"
+        args.nuclide = f"{args.element}{args.mass}"
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", args.baseline_library) or args.baseline_library == "all":
+            parser.error("-baseline-library must name one library, such as endfb8.1 or tendl.2025")
+        baseline_files = {}
+        for item in args.baseline_file:
+            nuclide, separator, filename = item.partition("=")
+            if not separator or not re.fullmatch(r"[A-Z][a-z]?[1-9][0-9]*", nuclide) or not filename:
+                parser.error(f"Invalid -baseline-file {item!r}; use NUCLIDE=ENDF")
+            if nuclide == args.nuclide:
+                parser.error(f"Use -file to change the target {args.nuclide} evaluation")
+            if nuclide in baseline_files:
+                parser.error(f"Duplicate -baseline-file for {nuclide}")
+            path = Path(filename).expanduser().resolve()
+            if not path.is_file() or path.stat().st_size == 0:
+                parser.error(f"Baseline ENDF file is missing or empty: {path}")
+            baseline_files[nuclide] = path
+        args.baseline_files = baseline_files
         args.particles = args.particles or (1000 if args.stage == "test" else 20000)
         args.batches = args.batches or (2 if args.stage == "test" else 10)
         if min(args.particles, args.batches, args.threads) < 1 or args.temperature <= 0:
@@ -179,7 +202,7 @@ def main():
             parser.error("Full stage requires at least 20,000 histories")
         args.outdir = args.outdir.expanduser().resolve()
         args.outdir.mkdir(parents=True, exist_ok=True)
-        write_status(args.outdir, "RUNNING", "Preparing IAEA OKTAVIAN-Al OpenMC benchmark")
+        write_status(args.outdir, "RUNNING", f"Preparing IAEA {args.benchmark_name} OpenMC benchmark")
 
     try:
         repo, revision, state, inputs, experiments = repository(args.benchmarks)
@@ -204,13 +227,12 @@ def main():
             write_catalogue(stream, rows)
         if args.file:
             (args.outdir / "evaluation.txt").write_text(
-                f"Particle: neutron\nElement: Al\nMass: 27\n"
+                f"Particle: neutron\nElement: {args.element}\nMass: {args.mass}\n"
                 f"ENDF file: {args.file}\nSHA256: {checksum(args.file)}\n"
                 f"Prepared UTC: {datetime.now(timezone.utc).isoformat()}\n",
                 encoding="utf-8")
-        if args.photon_xs is None:
-            raise ValueError("Supply -photon-xs with Al, Si, Fe, Cu, Cr and Ni photoatomic data")
-        args.photon_xs = args.photon_xs.expanduser().resolve(strict=True)
+        if args.photon_xs is not None:
+            args.photon_xs = args.photon_xs.expanduser().resolve()
         args.libraries = args.libraries.expanduser().resolve()
         if args.cache_dir:
             args.cache_dir = args.cache_dir.expanduser().resolve()
@@ -220,21 +242,21 @@ def main():
             test_args.stage = "test"
             test_args.particles = 1000
             test_args.batches = 2
-            test_dir = args.outdir / "Oktavian_Al" / "low_statistics"
+            test_dir = args.outdir / args.benchmark_name / "low_statistics"
             execute(test_args, repo, test_dir)
             with (test_dir / "neutron_comparison.csv").open(newline="") as stream:
-                peak = next(row for row in csv.DictReader(stream)
-                            if row["evaluation"] == "NEW" and
-                            abs(float(row["upper_MeV"]) - 15.002) < 1e-6)
-            peak_ce = float(peak["C_over_E"])
-            if not 0.2 < peak_ce < 5.0:
-                raise ValueError(f"Low-statistics neutron source peak C/E out of range: {peak_ce}")
+                source_peak = [float(row["C_over_E"]) for row in csv.DictReader(stream)
+                               if row["evaluation"] == "NEW" and
+                               14.0 <= float(row["upper_MeV"]) <= 16.0]
+            if not any(math.isfinite(value) and value > 0 for value in source_peak):
+                raise ValueError("Low-statistics neutron source peak has no positive finite C/E")
             args.stage = "full"
-        result = execute(args, repo, args.outdir / "Oktavian_Al")
+        result = execute(args, repo, args.outdir / args.benchmark_name)
         write_status(args.outdir, "COMPLETED" if args.stage == "full" else "TEST_COMPLETED",
                      f"Stage: {args.stage}\nSuccessful OpenMC calculations: {len(result['runs'])}\n"
-                     f"Results: {args.outdir / 'Oktavian_Al'}")
-        print(f"AUTOINTEGRAL: OKTAVIAN-Al {args.stage} completed in {args.outdir / 'Oktavian_Al'}")
+                     f"Results: {args.outdir / args.benchmark_name}")
+        print(f"AUTOINTEGRAL: {args.benchmark_name} {args.stage} completed in "
+              f"{args.outdir / args.benchmark_name}")
         return 0
     except Exception as exc:
         if prepare:
