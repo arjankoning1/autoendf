@@ -257,13 +257,29 @@ def main():
     parser.add_argument('-neutron-log', action='store_true',
                         help='Use logarithmic neutron energy bins including thermal energies')
     parser.add_argument('-radius', type=float, default=10.)
-    parser.add_argument('-density', type=float, default=7.874)
+    parser.add_argument('-density', type=float, default=None)
     parser.add_argument('-temperature', type=float, default=293.6)
     parser.add_argument('-particles', type=int, default=50000)
     parser.add_argument('-batches', type=int, default=20)
     parser.add_argument('-threads', type=int, default=4)
     parser.add_argument('-seed', type=int, default=12345)
     args = parser.parse_args()
+    if args.density is None:
+        densityfile = Path(__file__).resolve().parents[1] / 'exp' / 'densities.dat'
+        try:
+            with densityfile.open() as f:
+                for line in f:
+                    line = line.split('#', 1)[0].split()
+                    if line and line[1].lower() == args.element.lower():
+                        args.density = float(line[2])
+                        break
+        except (OSError, ValueError, IndexError) as exc:
+            parser.error(f'Cannot read density table: {exc}')
+
+    if args.density is None or not np.isfinite(args.density) or args.density <= 0:
+        parser.error(f'No valid density for {args.element}; supply -density')
+
+    print(f'Material density: {args.density:g} g/cm3', flush=True)
     if args.gammabin is not None and (not np.isfinite(args.gammabin) or args.gammabin <= 0):
         parser.error('-gammabin must be finite and positive')
     if args.mass < 1 or min(args.energy, args.radius, args.density, args.temperature) <= 0 or min(args.particles, args.batches, args.threads) < 1:
