@@ -59,8 +59,14 @@ def process_endf(label, src, cache, nuclide, njoy, temperature, heatr=True):
     manifest = directory / 'processing.json'
     if not (h5.is_file() and xs.is_file() and manifest.is_file()):
         print(f'[{label}] NJOY processing: {src}', flush=True)
-        evaluated = openmc.data.IncidentNeutron.from_njoy(
-            str(src), temperatures=[temperature], njoy_exec=njoy, heatr=heatr)
+        # Allow OpenMC to generate its temporary HEATR filenames.
+        njoy_options = {} if heatr else {"heatr": False}
+
+         evaluated = openmc.data.IncidentNeutron.from_njoy(
+            str(src),
+            temperatures=[temperature],
+            njoy_exec=njoy,
+            **njoy_options)
         if evaluated.name != nuclide:
             raise ValueError(f'ENDF target {evaluated.name} is not requested {nuclide}')
         evaluated.export_to_hdf5(str(h5))
