@@ -62,7 +62,7 @@ def process_endf(label, src, cache, nuclide, njoy, temperature, heatr=True):
         # Allow OpenMC to generate its temporary HEATR filenames.
         njoy_options = {} if heatr else {"heatr": False}
 
-         evaluated = openmc.data.IncidentNeutron.from_njoy(
+        evaluated = openmc.data.IncidentNeutron.from_njoy(
             str(src),
             temperatures=[temperature],
             njoy_exec=njoy,
