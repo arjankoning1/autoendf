@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AUTOTALYS IAEA experimental benchmark catalogue launcher.
+# AUTOTALYS IAEA experimental benchmark launcher.
 set -euo pipefail
 
 source_file="${BASH_SOURCE[0]}"
@@ -12,4 +12,32 @@ while [[ -L "$source_file" ]]; do
   esac
 done
 script_dir="$(cd -P "$(dirname "$source_file")" && pwd)"
-exec "${AUTOINTEGRAL_PYTHON:-python3}" "$script_dir/autointegral.py" "$@"
+for arg in "$@"; do
+  if [[ "$arg" == -check || "$arg" == -list ]]; then
+    exec "${AUTOINTEGRAL_PYTHON:-python3}" "$script_dir/autointegral.py" "$@"
+  fi
+done
+if [[ -n "${AUTOINTEGRAL_PYTHON:-}" ]]; then
+  exec "$AUTOINTEGRAL_PYTHON" "$script_dir/autointegral.py" "$@"
+fi
+install_root="$(cd "$script_dir/../.." && pwd)"
+config_file="${AUTOOPENMC_CONFIG:-$install_root/config/openmc.conf}"
+user_conda="${OPENMC_CONDA:-}"
+user_env="${OPENMC_ENV:-}"
+if [[ -f "$config_file" ]]; then
+  # shellcheck disable=SC1090
+  source "$config_file"
+fi
+OPENMC_CONDA="${user_conda:-${OPENMC_CONDA:-}}"
+OPENMC_ENV="${user_env:-${OPENMC_ENV:-openmc}}"
+if [[ -z "$OPENMC_CONDA" ]]; then
+  for candidate in "$HOME/miniforge3/bin/conda" "$HOME/miniconda3/bin/conda"; do
+    if [[ -x "$candidate" ]]; then OPENMC_CONDA="$candidate"; break; fi
+  done
+fi
+if [[ -z "$OPENMC_CONDA" || ! -x "$OPENMC_CONDA" ]]; then
+  echo "autointegral: OpenMC conda executable unavailable" >&2
+  exit 1
+fi
+exec "$OPENMC_CONDA" run --no-capture-output -n "$OPENMC_ENV" \
+  python "$script_dir/autointegral.py" "$@"
