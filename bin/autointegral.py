@@ -314,7 +314,11 @@ def main():
                     print(f"AUTOINTEGRAL FNS catalogue warning: {case.name}: {exc}", file=sys.stderr)
                     summary.append(("FNS-DecayHeat", case.name, "UNREADABLE_INPUT", str(exc), ""))
                     continue
+                # Select only the principal element of the FNS sample.
                 if composition.get(args.element, 0) <= 0:
+                    continue
+
+                if composition[args.element] < max(composition.values()):
                     continue
                 # Check actual natural isotopic composition in the calculation
                 # environment. List/check use no external Python dependencies.
