@@ -19,6 +19,8 @@ import tempfile
 from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
+from plot_styles import library_line_style
+
 LABELS = (("NEW", None), ("TENDL-2025", "tendl.2025"),
           ("ENDF/B-VIII.1", "endfb8.1"), ("JEFF-4.0", "jeff4.0"),
           ("JENDL-5.0", "jendl5.0"))
@@ -558,13 +560,25 @@ def solve_network(atoms, transitions, decay, irradiation, times, total_flux, max
         previous=time
     return result
 
+def plot_decay_heat(outdir, case_name, times, measured, calculations):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig,ax=plt.subplots(figsize=(8,5))
+    ax.errorbar(times,[r[1] for r in measured],yerr=[r[2] for r in measured],fmt="ko",ms=3,label="Experiment")
+    for label,cal in calculations.items():
+        ax.plot(times,cal,label=label,**library_line_style(label))
+    ax.set(xscale="log",yscale="log",xlabel="Cooling time (s)",ylabel="Decay heat (µW/g)",title=case_name)
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(outdir/"decay_heat.png",dpi=160)
+    plt.close(fig)
+
+
 def execute(args, case, outdir):
     import numpy as np
     import openmc
     from openmc.mgxs import GROUP_STRUCTURES
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
     outdir.mkdir(parents=True,exist_ok=True)
     manifest_path = case.deck.parent.parents[1] / "conderc_manifest.json"
     if manifest_path.is_file():
@@ -639,15 +653,7 @@ def execute(args, case, outdir):
         for label,cal in calculations.items():
             for (t,e,u),c in zip(measured,cal):
                 writer.writerow((label,t,c,e,u,c/e if e>0 else ""))
-    fig,ax=plt.subplots(figsize=(8,5))
-    ax.errorbar(times,[r[1] for r in measured],yerr=[r[2] for r in measured],fmt="ko",ms=3,label="Experiment")
-    for label,cal in calculations.items():
-        ax.plot(times,cal,label=label)
-    ax.set(xscale="log",yscale="log",xlabel="Cooling time (s)",ylabel="Decay heat (µW/g)",title=case.name)
-    ax.legend()
-    fig.tight_layout()
-    fig.savefig(outdir/"decay_heat.png",dpi=160)
-    plt.close(fig)
+    plot_decay_heat(outdir, case.name, times, measured, calculations)
     for label,run in manifest["runs"].items():
         if run["warnings"]:
             print(f"AUTOINTEGRAL FNS {case.name} {label}: activation warnings; see manifest.json",flush=True)
