@@ -18,7 +18,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import openmc
 
-from autoopenmc import find_libraries, process_endf, PLOT_STYLES
+from autoopenmc import find_libraries, process_endf
+from plot_styles import library_line_style
 
 
 LABELS = (("NEW", None), ("TENDL-2025", "tendl.2025"),
@@ -261,14 +262,11 @@ def write_comparison(outdir, benchmark_name, particle, upper, experimental, runs
             ax.errorbar(upper, exp, yerr=exp_err, fmt=".", ms=3, color="black",
                         label="IAEA experiment", zorder=5)
         for label, (current, _) in runs.items():
-            style = PLOT_STYLES.get({"NEW": "new_tendl", "TENDL-2025": "tendl.2025",
-                                     "ENDF/B-VIII.1": "endfb8.1", "JEFF-4.0": "jeff4.0",
-                                     "JENDL-5.0": "jendl5.0"}.get(label, ""), {})
             y = current / widths
             if ratio_panel:
                 y = np.divide(y, exp, out=np.full_like(y, np.nan), where=exp > 0)
             ax.step(upper[1:], y[1:], where="pre", label=label,
-                    color=style.get("color"), linestyle=style.get("linestyle", "-"))
+                    **library_line_style(label))
         ax.set(xlabel="Upper energy boundary (MeV)",
                ylabel="C/E" if ratio_panel else "Current / source / unit lethargy",
                title=f"{benchmark_name} {particle} {'C/E' if ratio_panel else 'spectrum'}")
