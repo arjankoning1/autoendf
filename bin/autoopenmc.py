@@ -18,14 +18,9 @@ import numpy as np
 import openmc
 import openmc.data
 
+from plot_styles import PLOT_STYLES
+
 WORLD_LIBRARIES = ('endfb8.1', 'jeff4.0', 'jendl5.0', 'tendl.2025')
-PLOT_STYLES = {
-    'new_tendl': {'label': 'NEW', 'color': 'black'},
-    'endfb8.1': {'label': 'ENDF/B-VIII.1', 'color': 'blue'},
-    'jeff4.0': {'label': 'JEFF-4.0', 'color': 'red'},
-    'jendl5.0': {'label': 'JENDL-5.0', 'color': 'green'},
-    'tendl.2025': {'label': 'TENDL-2025', 'color': 'orange', 'linestyle': '--'},
-}
 
 
 def checksum(path):
