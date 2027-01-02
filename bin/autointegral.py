@@ -163,7 +163,7 @@ def main():
     parser.add_argument("-photon-xs", type=Path,
                         default=os.environ.get("OPENMC_CROSS_SECTIONS") or
                         Path.home() / "libraries.all/photoatomic/endfb8.1/cross_sections.xml")
-    parser.add_argument("-baseline-library", default="endfb8.1")
+    parser.add_argument("-baseline-library", default="tendl.2025")
     parser.add_argument("-family", choices=("all", "oktavian", "fns"), default="all",
                         help="Default all applicable supported benchmark families")
     parser.add_argument("-fns-chain", type=Path, help="Complete fixed OpenMC decay chain XML")
