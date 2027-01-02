@@ -119,7 +119,14 @@ def read_deck(path):
             else:
                 phase = "cool"
         elif key == "TIME" and phase:
-            dt = Decimal(t[1])*UNITS[t[2].upper() if len(t)>2 else "SECS"]
+            unit = t[2].upper() if len(t) > 2 else "SECS"
+            # FISPACT defaults to seconds; these are following inventory
+            # instructions, not time units (e.g. TIME 81 ATOMS).
+            if unit in ("ATOMS", "SPECTRUM", "STEP"):
+                unit = "SECS"
+            if unit not in UNITS:
+                raise ValueError(f"Unknown TIME unit or instruction: {unit}")
+            dt = Decimal(t[1])*UNITS[unit]
             if not dt.is_finite() or dt <= 0:
                 raise ValueError("Invalid schedule interval")
             if phase == "irr":
@@ -149,10 +156,19 @@ def read_flux(path):
 
 def read_experiment(path, cooling):
     rows = []
+    padding = False
     for line in path.read_text(encoding="utf-8-sig").splitlines():
         if line.strip():
             t,v,e = map(Decimal, line.split())
-            if not all(x.is_finite() for x in (t,v,e)) or t<=0 or e<0:
+            if not all(x.is_finite() for x in (t,v,e)):
+                raise ValueError("Invalid experimental measurement")
+            # CoNDERC files can have trailing all-zero padding records.
+            if t == 0 and v == 0 and e == 0:
+                padding = True
+                continue
+            if padding:
+                raise ValueError("Non-padding measurement after zero padding")
+            if t <= 0 or e < 0:
                 raise ValueError("Invalid experimental measurement")
             rows.append((t,v,e))
     if not rows or any(a[0]>=b[0] for a,b in zip(rows,rows[1:])):
